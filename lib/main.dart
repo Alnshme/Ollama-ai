@@ -24,8 +24,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 import 'package:ollama_dart/ollama_dart.dart' as llama;
 import 'package:dartx/dartx.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
-// ignore: depend_on_referenced_packages
-import 'package:markdown/markdown.dart' as md;
+import 'markdown_extensions.dart';
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 
@@ -874,6 +873,15 @@ class _MainAppState extends State<MainApp> {
                       messages: messages,
                       textMessageBuilder: (p0,
                           {required messageWidth, required showName}) {
+                        final isUser = p0.author == user;
+                        final isLight = Theme.of(context).brightness ==
+                            Brightness.light;
+                        final textColor = isUser
+                            ? Colors.white
+                            : (isLight ? Colors.black : Colors.white);
+                        // Dark code background: assistant messages in light theme
+                        final darkCodeBg = !isUser && isLight;
+
                         var white = const TextStyle(color: Colors.white);
                         return Padding(
                             padding: const EdgeInsets.only(
@@ -903,14 +911,13 @@ class _MainAppState extends State<MainApp> {
                                             showCloseIcon: true));
                                   }
                                 },
-                                extensionSet: md.ExtensionSet(
-                                  md.ExtensionSet.gitHubFlavored.blockSyntaxes,
-                                  <md.InlineSyntax>[
-                                    md.EmojiSyntax(),
-                                    ...md.ExtensionSet.gitHubFlavored
-                                        .inlineSyntaxes
-                                  ],
-                                ),
+                                extensionSet: mathExtensionSet,
+                                builders: {
+                                  'code': CodeHighlightBuilder(
+                                      darkBackground: darkCodeBg),
+                                  'blockmath':
+                                      BlockMathBuilder(textColor),
+                                },
                                 imageBuilder: (uri, title, alt) {
                                   if (uri.isAbsolute) {
                                     return Image.network(uri.toString(),
@@ -972,7 +979,7 @@ class _MainAppState extends State<MainApp> {
                                                     "assets/logo512error.png"))));
                                   }
                                 },
-                                styleSheet: (p0.author == user)
+                                styleSheet: isUser
                                     ? MarkdownStyleSheet(
                                         p: const TextStyle(
                                             color: Colors.white,
@@ -986,10 +993,8 @@ class _MainAppState extends State<MainApp> {
                                         code: const TextStyle(
                                             color: Colors.black,
                                             backgroundColor: Colors.white),
-                                        codeblockDecoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius:
-                                                BorderRadius.circular(8)),
+                                        codeblockDecoration:
+                                            const BoxDecoration(),
                                         h1: white,
                                         h2: white,
                                         h3: white,
@@ -1005,8 +1010,7 @@ class _MainAppState extends State<MainApp> {
                                         tableBorder: TableBorder.all(
                                             color: Colors.white),
                                         tableBody: white)
-                                    : (Theme.of(context).brightness ==
-                                            Brightness.light)
+                                    : isLight
                                         ? MarkdownStyleSheet(
                                             p: const TextStyle(
                                                 color: Colors.black,
@@ -1020,10 +1024,8 @@ class _MainAppState extends State<MainApp> {
                                             code: const TextStyle(
                                                 color: Colors.white,
                                                 backgroundColor: Colors.black),
-                                            codeblockDecoration: BoxDecoration(
-                                                color: Colors.black,
-                                                borderRadius:
-                                                    BorderRadius.circular(8)),
+                                            codeblockDecoration:
+                                                const BoxDecoration(),
                                             horizontalRuleDecoration: BoxDecoration(
                                                 border: Border(
                                                     top: BorderSide(
@@ -1044,7 +1046,7 @@ class _MainAppState extends State<MainApp> {
                                                 color: Colors.black,
                                                 backgroundColor: Colors.white),
                                             codeblockDecoration:
-                                                BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+                                                const BoxDecoration(),
                                             horizontalRuleDecoration: BoxDecoration(border: Border(top: BorderSide(color: Colors.grey[200]!, width: 1))))));
                       },
                       imageMessageBuilder: (p0, {required messageWidth}) {
@@ -1189,6 +1191,8 @@ class _MainAppState extends State<MainApp> {
                                 .timeout(const Duration(seconds: 15));
 
                             String text = "";
+                            var lastUiUpdate =
+                                DateTime.fromMillisecondsSinceEpoch(0);
                             await for (final res in stream) {
                               text += (res.message?.content ?? "");
                               for (var i = 0; i < messages.length; i++) {
@@ -1207,9 +1211,16 @@ class _MainAppState extends State<MainApp> {
                                       author: assistant,
                                       id: newId,
                                       text: text));
-                              setState(() {});
-                              HapticFeedback.lightImpact();
+                              final now = DateTime.now();
+                              if (now
+                                      .difference(lastUiUpdate)
+                                      .inMilliseconds >=
+                                  80) {
+                                setState(() {});
+                                lastUiUpdate = now;
+                              }
                             }
+                            setState(() {}); // final render
                           } else {
                             llama.GenerateChatCompletionResponse request;
                             request = await client
